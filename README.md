@@ -70,3 +70,15 @@ In `serve.py`, you can also tune `MAX_TURNS` (maximum tool-calling turns,
 up), `AUX_TIMEOUT_SEC` (the timeout of the compressor's summary call),
 `REQUEST_TIMEOUT_SEC` and `STREAM_IDLE_SEC` (the model calls' timeouts), and
 `DISABLED_TOOLSETS`.
+
+## Harness notes (branch `hermes-neon-v2`)
+
+`serve.py` appends four short, task-independent notes to every task's instruction (`HARNESS_NOTES`). Each targets a
+failure seen in a dev run, stated generally:
+
+| Note | Failure it prevents |
+|---|---|
+| 1. Deliver early | Time runs out before any deliverable is written, so the task scores 0 |
+| 2. Hard limits first, small margin | A design tuned to 97-99% of a hard limit fails the grader's own re-check, which zeroes the objective part (60%) of the item score |
+| 3. Audit against the task | Required items (register rows, fields) left out while the agent only re-checks its own files |
+| 4. Final message | Judge-graded tasks lose points when the final message does not say what was delivered |

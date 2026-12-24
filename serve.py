@@ -38,6 +38,24 @@ MAX_TURNS = 500
 # call can take minutes
 BUDGET_MARGIN_SEC = 600
 STOP_BEFORE_SEC = 60
+# Appended to every task's instruction. Each point is generic and names the
+# failure it prevents (see README, "Harness notes"). It holds no task content.
+HARNESS_NOTES = """
+
+---
+Harness notes (they apply to every task; the task's own instructions win if they conflict):
+1. Deliver early. Write a complete first version of every required deliverable, at the exact paths and in
+   the formats the task names, before you refine it, and keep it up to date. A missing file scores zero.
+2. Hard limits first. Safety, feasibility and code limits gate most of the score: one broken hard limit costs
+   more than any saving. Check every load case, scenario or condition the task gives. Where the task does not
+   set a margin, keep a small one (about 5-10%) on each hard limit, because the grader re-checks your design
+   with its own calculation. Only then reduce cost or improve the objective.
+3. Audit against the task, not against your own files. Before you finish, go back to the task statement and
+   its reference documents, list every item they require (each file, sheet, table, row, register entry,
+   field and section) and confirm that each one is present and filled in your deliverables. Fix every gap.
+4. End with a final message that states what you delivered and where, the key results and checks, and your
+   assumptions.
+"""
 # Claude models come with an Anthropic endpoint (ANTHROPIC_BASE_URL) and use
 # hermes's Anthropic provider. Any other model uses an OpenAI-compatible
 # provider on MODEL_BASE_URL, defined in config.yaml under this name.
@@ -290,7 +308,7 @@ async def solve(session: taskbridge.Session) -> str:
     (home / "cache").mkdir()
     (home / "cache" / "terminal-output").touch()
     query = home / "task.md"
-    query.write_text(session.instruction)
+    query.write_text(session.instruction + HARNESS_NOTES)
     provider, model, model_env = model_provider()
     async with taskbridge.Relay(session) as relay:
       # written as JSON, which is valid YAML, so serve.py does not need PyYAML
