@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+  "created": "2026-12-24T05:26:23Z",
+  "harness": {
+    "name": "hermes-neon-xhigh",
+    "model_api": "google-cloud/gemini-4-neon",
+    "tree": "2af12131fc4c7d92f46fd8a667b33220e37bd03b61b38d761e95b4f75e4b5bd1",
+    "files": {
+      ".gitignore": "100644 fda3ba9bfb473fac576abce66431240652b74131",
+      "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "README.md": "100644 515999f85abe92e1f3b168c3952384e5401abd94",
+      "serve.py": "100644 e754dbc39093062ab41e46f3bc346b9480fae1c8",
+      "submission.yaml": "100644 5ed5abc7b7b79e710317b9bebac15683b237d0c9",
+      "task_env/__init__.py": "100644 d5baef18ee181304641cec7c638976e752d72520",
+      "task_env/plugin.yaml": "100644 8c04ee1f503a556332508c006b98f7e8bb8594ec",
+      "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
+      "thinking_patch.py": "100644 32ed33970c9f5894dc4b3734994555b00dac11b0"
+    },
+    "commit": "627a8c2f83b744543342b1011e98109c6f51f673",
+    "dirty": false
+  },
+  "tasks": {
+    "wind-diaphragm-shear": {
+      "run": "hermes-neon-xhigh-20261224-092241",
+      "trial": "wind-diaphragm-shear__PcZMRVw",
+      "ended": "ok",
+      "reward": 0.328571,
+      "tree": "2af12131fc4c7d92f46fd8a667b33220e37bd03b61b38d761e95b4f75e4b5bd1",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "e0f278d920f4faeee0c6f8b2c133c3b752a761eb"
+      },
+      "final_message": "d094826b5f75e4a124a519624aa250cc74c669bb",
+      "deleted": [],
+      "skipped": []
+    }
+  }
+}
