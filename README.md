@@ -1,84 +1,78 @@
-# hermes-opus: Hermes Agent on Claude Opus 5.5
+# PLE entry: Hermes Agent on Gemini 4 Neon
 
-Wraps [hermes-agent](https://github.com/NousResearch/hermes-agent)
-(`v0.22.2`) as a harness running on the Google-sponsored
-`google-cloud/claude-opus-5-5` model.
+An entry for [Physical-Engineering's Last Exam](https://www.kaggle.com/competitions/physical-engineerings-last-exam). It runs [hermes-agent](https://github.com/NousResearch/hermes-agent) `v0.22.2` (pinned by commit hash) on `google-cloud/gemini-4-neon` with `xhigh` reasoning.
+
+It is built on the competition's Hermes sample. We kept it small on purpose and changed only what a measured or observed failure called for:
+
+| Change to the sample | Why |
+|---|---|
+| Model `google-cloud/gemini-4-neon`, `REASONING_EFFORT: "xhigh"` | The sample asks for `high` on Gemini unless it is told otherwise |
+| The `vision` toolset is switched on, and `vision_analyze` is routed to the task's own model (`vision_route` in `serve.py`) | The sample switches it off, and Hermes' `read_file` refuses images, so the agent could not open a PNG drawing at all |
+| `vision_patch.py`: large images are sent as an overview plus full-resolution tiles, a second image (such as a symbol legend) can be shown in the same call, the side call answers the question directly, and it waits up to about 4 minutes when the endpoint is busy | Gemini spends about 1,120 tokens on an image of any size, so a 6800 x 4400 drawing is shrunk. In two counting tests, Gemini 4 Hydrogen counted every symbol correctly in 6 of 6 tries with tiles and in 0 of 6 without. In one dev run 5 of 12 image calls were lost to a busy endpoint; with the wait, none of 13 |
+
+We also tested four general notes appended to the task instruction ("deliver early", "hard limits first", "audit against the task", "complete final message"). They did not help in our dev runs, so they are not part of this entry.
 
 ## How it works
 
 For each task, `serve.py`:
 
-1. Creates an isolated Hermes home directory containing `config.yaml` and the `task_env` plugin.
-2. Starts a `taskbridge.Relay` so the `hermes` subprocess can communicate with the task container over local HTTP.
-3. Runs `hermes chat --query-file <instruction> --format stream-json` with a `--run-budget` sized so that Hermes's wrap-up notice (sent at 80% of the budget, telling the model to stop verifying and deliver) arrives `BUDGET_MARGIN_SEC` before the task deadline.
-4. Returns Hermes's final response as `final_message` and logs token usage.
+1. Creates a clean Hermes home folder with a `config.yaml` and the `task_env` plugin, so nothing carries over between tasks.
+2. Starts a `taskbridge.Relay`, which lets the `hermes` process reach the task container over local HTTP.
+3. Runs `hermes chat --query-file <instruction> --format stream-json` with a `--run-budget` that makes Hermes' wrap-up notice arrive `BUDGET_MARGIN_SEC` before the task's time limit.
+4. Returns Hermes' last answer as `final_message` and logs the token usage.
 
-The `task_env/` plugin implements a custom Hermes terminal backend that executes
-every shell command inside the task container via the relay. Because Hermes runs
-its file tools (`read_file`, `write_file`, `patch`, `search_files`) through
-the terminal backend, file operations automatically target the task container
-too. When a task provides MCP servers, `serve.py` registers their relay URLs
-under `mcp_servers` in `config.yaml` so Hermes exposes their tools to the model.
+The `task_env/` plugin is a Hermes terminal backend that runs every shell command inside the task container through the relay. Hermes' file tools go through the terminal backend, so they work on the task container too. If a task provides MCP servers, `serve.py` registers their relay URLs in `config.yaml`.
 
-Built-in Hermes toolsets that require internet access, a browser, a GUI desktop,
-or human interaction (`web`, `browser`, `vision`, `image_gen`, `clarify`,
-etc.) are disabled in `serve.py`.
+**Images.** `vision_analyze` reads the image from the task container and sends it to the same model and endpoint as the main loop, in a side call. The answer comes back as text. An image larger than about 2,200 px goes out as an overview plus up to 16 tiles. The agent can also pass a `region` to look at one part, and a `reference_url` to show a legend next to it.
 
-Two Hermes behaviors are adjusted for the evaluation gateway, which Hermes
-otherwise treats as a third-party endpoint:
+**Context compaction.** Summaries of older turns go through the OpenAI-compatible `MODEL_BASE_URL` as well (`auxiliary.compression`).
 
-- By default, Hermes strips Claude's prior thinking blocks whenever the base URL
-  is not `api.anthropic.com`, forcing Claude to re-derive its reasoning on every
-  turn. At build time, `install` runs `thinking_patch.py` to teach Hermes to
-  preserve signed thinking blocks when `HERMES_NATIVE_THINKING_BASE_URL` matches
-  `ANTHROPIC_BASE_URL` (the build fails if the patch does not apply cleanly).
-- Hermes's Anthropic adapter blocks auxiliary calls to non-`api.anthropic.com`
-  URLs, which would cause context-compression summarization to fail and drop
-  middle turns. `serve.py` routes compression summaries through the
-  OpenAI-compatible `MODEL_BASE_URL` instead (`auxiliary.compression` in
-  `config.yaml`).
+**Timeouts.** Model requests may take up to 1 hour and stay silent for up to 30 minutes, so long reasoning is not cut off.
 
-`serve.py` also sets a 1-hour request timeout and a 30-minute stream-idle
-timeout in `config.yaml` and the `HERMES_*_TIMEOUT` environment variables so
-long max-effort reasoning pauses are not cut short. By default, it requests
-`max` reasoning effort for Claude and GLM 5.2, and `high` for other models. Set
-`REASONING_EFFORT: "xhigh"` under `env:` in `submission.yaml` for Gemini 4
-Neon, Gemini 4 Hydrogen, or Gemini Helium. The model proxy strips
-`reasoning_effort` for models that do not support it.
+Toolsets that need internet access, a browser, a desktop or a person (`web`, `browser`, `image_gen`, `clarify` and others) stay off: see `DISABLED_TOOLSETS` in `serve.py`.
 
 | File | Purpose |
 |---|---|
-| `submission.yaml` | Clones the pinned `hermes-agent` release (checking its commit), installs it into `/opt/harness/venv` with `uv`, patches it, and runs `serve.py` |
-| `thinking_patch.py` | Install-time patch so Hermes sends Claude's earlier thinking back on the evaluation gateway |
-| `serve.py` | Generates per-task Hermes config, launches `hermes`, and returns its final output |
-| `task_env/` | Hermes terminal backend plugin that routes shell and file operations to the task container |
-| `taskbridge.py` | Serve protocol and local HTTP relay (shared across Python samples) |
+| `submission.yaml` | Model, reasoning level, pinned install of Hermes, start command |
+| `serve.py` | Writes the per-task Hermes config, runs `hermes`, returns its final answer |
+| `task_env/` | Hermes terminal backend for the task container |
+| `taskbridge.py` | Serve protocol and local HTTP relay, unchanged from the sample |
+| `vision_patch.py` | Install-time patch for the image tool: tiles, reference image, direct question, waiting when busy. Ours |
+| `thinking_patch.py` | Install-time patch from the sample. It only matters for Claude models |
+| `artifacts/` | Dev-set outputs, exported by the competition kit |
 
-Note: `serve.py` needs only `websockets` (via `taskbridge.py`), which `hermes-agent`'s lockfile already installs. It writes `config.yaml` as JSON, which YAML parsers also read, because Hermes does not install PyYAML.
+## Where the dev artifacts come from
 
-## Customizing
+12 of the 29 dev tasks have artifacts. **Only one of them was made with the model we submit.** The others come from two cheaper models, run with effort `high`, compaction at 180,000 tokens and more API retries. The reward is our local grader's score. All 12 tasks are graded by program, so no LLM judge was used.
 
-To switch models, change `model_api` in `submission.yaml` to any model in
-[`docs/models.md`](../../docs/models.md). `serve.py` routes Claude models
-(`google-cloud/claude-*`, or `anthropic/<model>` in a local run with your own
-`ANTHROPIC_API_KEY`) through Hermes's native Anthropic provider, and all other
-models through its OpenAI-compatible provider using `MODEL_BASE_URL`.
+| Task | Model | Image viewing | Reward |
+|---|---|---|---|
+| `wind-diaphragm-shear` | Gemini 4 Neon, `xhigh` | off (commit `627a8c2`) | 0.329 |
+| `data-hall-device-takeoff` | Gemini 3.5 Flash-Lite | on | 0.174 |
+| `data-hall-mep-routing` | Gemini 3.5 Flash-Lite | on | 0.000 |
+| `data-hall-mep-routing-offset` | Gemini 3.5 Flash-Lite | off | 0.000 |
+| `seismic-diaphragm-shear` | Gemini 3.5 Flash-Lite | off | 0.148 |
+| `roof-deck-design` | Gemini 3.5 Flash-Lite | off | 0.133 |
+| `mv-conveyance-study` | Gemini 3.5 Flash-Lite | off, with the four notes | 0.079 |
+| `frame-extension-method` | Gemini 3.1 Flash-Lite | on | 0.098 |
+| `cooling-water-flush-plan` | Gemini 3.1 Flash-Lite | on | 0.017 |
+| `data-center-site-model` | Gemini 3.1 Flash-Lite | on | 0.000 |
+| `division-26-specifications` | Gemini 3.1 Flash-Lite | on | 0.000 |
+| `heat-rejection-life-cycle-cost` | Gemini 3.1 Flash-Lite | on | 0.000 |
 
-In `serve.py`, you can also tune `MAX_TURNS` (maximum tool-calling turns,
-500 by default as in Hermes, so the task's time limit ends a run),
-`BUDGET_MARGIN_SEC` (how early before the task deadline Hermes is told to wrap
-up), `AUX_TIMEOUT_SEC` (the timeout of the compressor's summary call),
-`REQUEST_TIMEOUT_SEC` and `STREAM_IDLE_SEC` (the model calls' timeouts), and
-`DISABLED_TOOLSETS`.
+Where a task had several runs, we chose by a fixed order that ignores the score: the strongest model first, then image viewing on before off, then no notes before notes, then the newest image tool. The runs with images on used a tool version that also reminded the agent to pass the legend. The submitted tool leaves that reminder out, because we had not shown that it helps.
 
-## Harness notes (branch `hermes-neon-v2`)
+`artifacts/manifest.json` records the run behind every file.
 
-`serve.py` appends four short, task-independent notes to every task's instruction (`HARNESS_NOTES`). Each targets a
-failure seen in a dev run, stated generally:
+## Check it
 
-| Note | Failure it prevents |
-|---|---|
-| 1. Deliver early | Time runs out before any deliverable is written, so the task scores 0 |
-| 2. Hard limits first, small margin | A design tuned to 97-99% of a hard limit fails the grader's own re-check, which zeroes the objective part (60%) of the item score |
-| 3. Audit against the task | Required items (register rows, fields) left out while the agent only re-checks its own files |
-| 4. Final message | Judge-graded tasks lose points when the final message does not say what was delivered |
+From the root of the [competition kit](https://ple-bench.com/competition/guide):
+
+```bash
+uv run python -m kit check <this folder>
+uv run python eval/run.py <this folder> --tasks wind-diaphragm-shear
+```
+
+## Licence
+
+Apache-2.0, see `LICENSE`. `serve.py`, `task_env/`, `taskbridge.py` and `thinking_patch.py` come from the competition's Hermes sample (Copyright 2026 Google LLC, Apache-2.0); `serve.py` and `submission.yaml` are modified as described above.

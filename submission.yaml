@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-name: hermes-neon-xhigh-notes
+name: hermes-neon-xhigh
 model_api: google-cloud/gemini-4-neon
 install: >-
   git clone --depth 1 --branch v0.22.2 https://github.com/NousResearch/hermes-agent /opt/harness/hermes
@@ -22,6 +22,7 @@ install: >-
   && UV_PROJECT_ENVIRONMENT=/opt/harness/venv UV_COMPILE_BYTECODE=1
   uv sync --locked --no-dev --extra anthropic --extra mcp --python 3.14
   && /opt/harness/venv/bin/python {src}/thinking_patch.py /opt/harness/hermes
+  && /opt/harness/venv/bin/python {src}/vision_patch.py /opt/harness/hermes
   && /opt/harness/venv/bin/python -m compileall -q -j 0 /opt/harness/hermes
 serve: /opt/harness/venv/bin/python {src}/serve.py
 env:
