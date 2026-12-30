@@ -14,7 +14,7 @@ TMP = pathlib.Path(os.environ["RUNNER_TEMP"]); PLE = TMP / "ple"; ENTRY = TMP / 
 PLAN = json.loads(pathlib.Path("plan.json").read_text())
 MODEL = os.environ["DEV_MODEL"]; TASK = os.environ.get("DEV_TASK", ""); DAY = os.environ.get("DEV_DAY", "0")
 JOB = {"entry": PLAN["models"][MODEL], "task": TASK}
-DONE = ("ok", "ungraded"); JUDGE_CALLS = 5  # assumed judge requests per graded run
+JUDGE_CALLS = 5  # assumed judge requests per graded run
 KEY = os.environ.get("GEMINI_API_KEY", "").strip(); HF = os.environ.get("HF_TOKEN", "").strip()
 LIMIT = re.compile(r"HTTP 429|code: 429|RESOURCE_EXHAUSTED|exceeded your current quota|rate.?limit(ed)? (exceeded|reached|hit)|API call failed", re.I)
 
@@ -49,8 +49,8 @@ def plan():
     rows = [r for r in results() if r[0] == MODEL]; left = []
     for t in PLAN["tasks"]:
         mine = [r[2] for r in rows if r[1] == t]
-        if not any(s in DONE for s in mine) and mine.count("bad") < PLAN["max_tries"]: left.append(t)
-    print(f"{MODEL}: {len(left)} tasks left: {left}"); output("tasks", json.dumps(left[:8]))
+        if "ok" not in mine and mine.count("bad") + mine.count("ungraded") < PLAN["max_tries"]: left.append(t)
+    print(f"{MODEL}: {len(left)} tasks left: {left}"); output("tasks", json.dumps(left))
 
 
 def gate():
@@ -83,6 +83,28 @@ def day_limit_hit():
     except OSError: return False
 
 
+def dns_ok():
+    """Can a container on its own Docker network look up the model server? The judge runs in one."""
+    subprocess.run(["docker", "network", "create", "devdns"], capture_output=True)
+    p = subprocess.run(["docker", "run", "--rm", "--network", "devdns", "python:3.11-slim", "python", "-c",
+                        "import socket; socket.create_connection(('generativelanguage.googleapis.com', 443), 20)"], capture_output=True, text=True)
+    if p.returncode: print("lookup from a container failed:", p.stderr.strip()[-200:])
+    return p.returncode == 0
+
+
+def fix_dns():
+    """Gives Docker public DNS servers and restarts it. Only on GitHub's throwaway machines."""
+    if os.environ.get("GITHUB_ACTIONS") != "true": return
+    f = pathlib.Path("/etc/docker/daemon.json"); d = json.loads(f.read_text()) if f.exists() else {}
+    subprocess.run(["sudo", "tee", str(f)], input=json.dumps(d | {"dns": ["8.8.8.8", "1.1.1.1"]}), text=True, stdout=subprocess.DEVNULL, check=True)
+    subprocess.run(["sudo", "systemctl", "restart", "docker"], check=True); time.sleep(10)
+
+
+def read_results(out):
+    try: return json.loads((out / "results.json").read_text())["tasks"][0]
+    except (OSError, ValueError, LookupError): return {}
+
+
 def check():
     prepare()
     p = subprocess.run(["uv", "run", "--no-sync", "python", "-m", "kit", "check", str(ENTRY), "--env-file", str(ENV)], cwd=PLE, env=kit_env(), capture_output=True, text=True)
@@ -97,33 +119,47 @@ def task():
     if TASK not in PLAN["tasks"]: sys.exit("unknown task")
     prepare(); out = TMP / "run"; t0 = time.time()
     env = kit_env() | {"JUDGE_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai", "JUDGE_API_KEY": KEY, "JUDGE_MODEL": PLAN["judge"]}
+    if not dns_ok():
+        fix_dns()
+        if not dns_ok(): sys.exit("this machine has no working network inside Docker: nothing was run")
     with open(TMP / "eval.log", "w") as f:
         code = subprocess.run(["uv", "run", "--no-sync", "python", "eval/run.py", str(ENTRY), "--env-file", str(ENV), "--tasks", JOB["task"],
                                "--trials", "1", "--attempts", "1", "--no-export", "--out", str(out)], cwd=PLE, env=env, stdout=f, stderr=subprocess.STDOUT).returncode
-    try: res = json.loads((out / "results.json").read_text())["tasks"][0]
-    except (OSError, ValueError, LookupError): res = {}
+    res = read_results(out); regrades = 0
+    while str(res.get("status")).startswith("grader failed") and regrades < 3 and time.time() - t0 < 4 * 3600:  # the agent is done: only grade again
+        regrades += 1; print(f"grading again, round {regrades}: {res['status'][:200]}", flush=True)
+        if not dns_ok(): fix_dns()
+        time.sleep(60)
+        with open(TMP / "eval.log", "a") as f:
+            code = subprocess.run(["uv", "run", "--no-sync", "python", "eval/run.py", "--regrade", str(out), "--env-file", str(ENV)], cwd=PLE, env=env, stdout=f, stderr=subprocess.STDOUT).returncode
+        res = read_results(out)
     s = dict(JOB, exit=code, wall=round(time.time() - t0), score=res.get("score"), measured=res.get("measured"), status=res.get("status"), tokens=res.get("tokens"),
-             graded_by=res.get("graded_by"), requests=0, serve_status=None, valid=False, why="", machine="github ubuntu-24.04")
+             graded_by=res.get("graded_by"), requests=0, serve_status=None, regrades=regrades, valid=False, why="", machine="github ubuntu-24.04")
     final = ""
-    for r in out.glob("attempt*/jobs/dev/*/result.json"):
+    for r in out.glob("attempt1/jobs/dev/*/result.json"):  # not attempt1-regrade*: those hold no agent run
         s["serve_status"] = ((json.loads(r.read_text()).get("agent_result") or {}).get("metadata") or {}).get("serve_status")
         eg = r.parent / "agent" / "egress.log"
         s["requests"] += eg.read_text(errors="replace").count('"kind": "allowed"') if eg.exists() else 0
         for f in [r.parent / "deliverables" / "final_message.md", *(r.parent / "agent").glob("*.txt"), r.parent / "agent" / "serve.log"]:
             if f.exists(): final += f.read_text(errors="replace")[-1500:]
     # Same validity rules as the laptop queue (run_vision.py)
-    files = (out / "artifacts" / TASK).is_dir(); label = "bad"
+    label = "bad"
     if LIMIT.search(final):
         label = "limit" if day_limit_hit() else "outage"; s["why"] = f"ended on an API {label}"
         if label == "limit": s["requests"] = max(s["requests"], PLAN["max_requests_a_day"] + 1)
     elif s["serve_status"] != "completed": s["why"] = f"serve status {s['serve_status']}"
-    elif not res.get("measured"): s["why"] = "the agent finished, the grading did not"; label = "ungraded" if files else "bad"
+    elif not res.get("measured"): s["why"] = "the agent finished, the grading did not"; label = "ungraded"
     else: s["valid"] = True; label = "ok"
     s["judge"] = PLAN["judge"]
     UP.mkdir(); (UP / "summary.json").write_text(json.dumps(s, indent=1))
     for n in ("results.json", "export.json"):
         if (out / n).exists(): shutil.copy(out / n, UP / n)
     if (out / "artifacts").exists(): shutil.copytree(out / "artifacts", UP / "artifacts")
+    if label == "ungraded":  # the kit exports graded tasks only, so save the agent's files with its own function
+        trial = next(out.glob("attempt1/jobs/dev/*/result.json")).parent
+        p = subprocess.run(["uv", "run", "--no-sync", "python", "-c", "import sys, pathlib; from kit import export; print(export.task_folder(*map(pathlib.Path, sys.argv[1:]))[1])",
+                            str(trial), str(UP / "ungraded" / TASK)], cwd=PLE, capture_output=True, text=True)
+        print("saved without a grade:", (p.stdout + p.stderr).strip()[-300:] or "ok")
     for f in UP.rglob("*"):
         if f.is_file() and any(k and k.encode() in f.read_bytes() for k in (KEY, HF)): shutil.rmtree(UP); sys.exit("a key was found in the results: nothing is uploaded")
     output("name", f"{MODEL}.{TASK}.{label}.{s['requests']}.d{DAY}")
