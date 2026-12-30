@@ -67,9 +67,6 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python3 dev_run.py task
-      - name: Disk and memory afterwards
-        if: always() && steps.gate.outputs.go == 'yes'
-        run: df -h / | tail -1; free -g | head -3; docker system df
       - name: Upload the exported results
         if: always() && steps.task.outputs.name != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -78,3 +75,8 @@ jobs:
           path: ${{ runner.temp }}/upload
           include-hidden-files: true
           retention-days: 21
+      - name: Disk and memory afterwards
+        if: always() && steps.gate.outputs.go == 'yes'
+        timeout-minutes: 3
+        continue-on-error: true
+        run: df -h / | tail -1; free -g | head -3
