@@ -1,0 +1,80 @@
+name: one day of one model
+on:
+  workflow_call:
+    inputs:
+      model: {type: string, required: true}
+      day: {type: number, required: true}
+permissions:
+  contents: read
+  actions: read
+env:
+  DEV_MODEL: ${{ inputs.model }}
+  DEV_DAY: ${{ inputs.day }}
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tasks: ${{ steps.plan.outputs.tasks }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 dev_run.py plan
+  run:
+    needs: plan
+    if: needs.plan.outputs.tasks != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        task: ${{ fromJson(needs.plan.outputs.tasks) }}
+    env:
+      DEV_TASK: ${{ matrix.task }}
+      PLE_COMMIT: 40357c967e22240509792623c54ffd4a61e044d3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Room in today's free limit?
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 dev_run.py gate
+      - name: Machine
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          sudo fallocate -l 12G /mnt/swap2 && sudo chmod 600 /mnt/swap2 && sudo mkswap -q /mnt/swap2 && sudo swapon /mnt/swap2
+          nproc; free -g; df -h / /mnt | tail -2
+      - name: Tools
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          pipx install uv==0.14.0
+          uv tool install harbor==0.20.0 --with websockets
+          git clone -q https://github.com/google-research/ple "$RUNNER_TEMP/ple"
+          git -C "$RUNNER_TEMP/ple" checkout -q "$PLE_COMMIT"
+          cd "$RUNNER_TEMP/ple" && uv sync -q
+      - name: Dev task
+        id: task
+        if: steps.gate.outputs.go == 'yes'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 dev_run.py task
+      - name: Disk and memory afterwards
+        if: always() && steps.gate.outputs.go == 'yes'
+        run: df -h / | tail -1; free -g | head -3; docker system df
+      - name: Upload the exported results
+        if: always() && steps.task.outputs.name != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.task.outputs.name }}
+          path: ${{ runner.temp }}/upload
+          include-hidden-files: true
+          retention-days: 21

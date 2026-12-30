@@ -1,46 +1,109 @@
-name: dev run
+name: dev runs
+# One batch a day per free model. The environment "next-day" has a wait timer of 24 hours: a waiting job uses no machine.
 on:
   push:
     branches: [dev-runs]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: dev-runs
   cancel-in-progress: false
 jobs:
-  run:
+  d1-flash35:
+    uses: ./.github/workflows/day.yml
+    with: {model: flash35, day: 1}
+    secrets: inherit
+  d1-flash31:
+    uses: ./.github/workflows/day.yml
+    with: {model: flash31, day: 1}
+    secrets: inherit
+  wait2:
     runs-on: ubuntu-24.04
-    timeout-minutes: 355
-    env:
-      PLE_COMMIT: 40357c967e22240509792623c54ffd4a61e044d3
+    environment: next-day
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - name: Machine
-        run: nproc; free -g | head -2; df -h / | tail -1; docker version -f '{{.Server.Version}}'
-      - name: Tools
-        run: |
-          pipx install uv==0.14.0
-          uv tool install harbor==0.20.0 --with websockets
-          git clone -q https://github.com/google-research/ple "$RUNNER_TEMP/ple"
-          git -C "$RUNNER_TEMP/ple" checkout -q "$PLE_COMMIT"
-          cd "$RUNNER_TEMP/ple" && uv sync -q
-      - name: Official check on the free model (build, model, smoke, MCP)
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python3 dev_run.py check
-      - name: Dev task
-        id: task
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: python3 dev_run.py task
-      - name: Upload the exported results
-        if: always() && steps.task.outputs.ran == 'yes'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: dev-run
-          path: ${{ runner.temp }}/upload
-          include-hidden-files: true
-          retention-days: 14
+      - run: date
+  d2-flash35:
+    needs: [wait2, d1-flash35]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash35, day: 2}
+    secrets: inherit
+  d2-flash31:
+    needs: [wait2, d1-flash31]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash31, day: 2}
+    secrets: inherit
+  wait3:
+    needs: wait2
+    runs-on: ubuntu-24.04
+    environment: next-day
+    steps:
+      - run: date
+  d3-flash35:
+    needs: [wait3, d2-flash35]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash35, day: 3}
+    secrets: inherit
+  d3-flash31:
+    needs: [wait3, d2-flash31]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash31, day: 3}
+    secrets: inherit
+  wait4:
+    needs: wait3
+    runs-on: ubuntu-24.04
+    environment: next-day
+    steps:
+      - run: date
+  d4-flash35:
+    needs: [wait4, d3-flash35]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash35, day: 4}
+    secrets: inherit
+  d4-flash31:
+    needs: [wait4, d3-flash31]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash31, day: 4}
+    secrets: inherit
+  wait5:
+    needs: wait4
+    runs-on: ubuntu-24.04
+    environment: next-day
+    steps:
+      - run: date
+  d5-flash35:
+    needs: [wait5, d4-flash35]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash35, day: 5}
+    secrets: inherit
+  d5-flash31:
+    needs: [wait5, d4-flash31]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash31, day: 5}
+    secrets: inherit
+  wait6:
+    needs: wait5
+    runs-on: ubuntu-24.04
+    environment: next-day
+    steps:
+      - run: date
+  d6-flash35:
+    needs: [wait6, d5-flash35]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash35, day: 6}
+    secrets: inherit
+  d6-flash31:
+    needs: [wait6, d5-flash31]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/day.yml
+    with: {model: flash31, day: 6}
+    secrets: inherit

@@ -1,0 +1,28 @@
+{
+ "models": {
+  "flash35": "flash35-submit",
+  "flash31": "flash31-submit"
+ },
+ "judge": "gemini-3.5-flash-lite",
+ "max_requests_a_day": 400,
+ "max_tries": 2,
+ "tasks": [
+  "fire-test-validation-memo",
+  "engineers-estimate-check",
+  "solar-supplemental-review",
+  "foundation-strategy",
+  "eor-review-corrections",
+  "lv-cable-sizing",
+  "landscape-sheet-revision",
+  "footing-settlement-verification",
+  "shoring-design-verification",
+  "fill-compaction-acceptance",
+  "emergency-spillway-check",
+  "fire-solve-convergence",
+  "les-mesh-resolution",
+  "solar-witness-test-package",
+  "permission-to-operate-memo",
+  "pre-application-capacity-response",
+  "backfeed-energization-reply"
+ ]
+}
